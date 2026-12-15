@@ -1,0 +1,38 @@
+name: update mirror
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-mirror
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: site
+      - name: Fetch latest 200 Genshin threads and mirror dat files
+        run: python3 update.py --site site
+      - name: Publish as a single amended commit on gh-pages
+        working-directory: site
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no changes"
+            exit 0
+          fi
+          git commit --amend -m "mirror update $(date -u +%Y-%m-%dT%H:%M:%SZ)" --no-edit -q || \
+            git commit -m "mirror update $(date -u +%Y-%m-%dT%H:%M:%SZ)" -q
+          git push --force origin HEAD:gh-pages
