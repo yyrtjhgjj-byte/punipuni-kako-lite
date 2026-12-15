@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: update-mirror
@@ -21,7 +22,7 @@ jobs:
         with:
           ref: gh-pages
           path: site
-      - name: Fetch latest 200 Genshin threads and mirror dat files
+      - name: Fetch latest 100 Genshin threads and mirror dat files
         run: python3 update.py --site site
       - name: Publish as a single amended commit on gh-pages
         working-directory: site
@@ -36,3 +37,21 @@ jobs:
           git commit --amend -m "mirror update $(date -u +%Y-%m-%dT%H:%M:%SZ)" --no-edit -q || \
             git commit -m "mirror update $(date -u +%Y-%m-%dT%H:%M:%SZ)" -q
           git push --force origin HEAD:gh-pages
+      - name: Notify owner via issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="mirror update failing"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "in:title \"$title\"" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          body="The scheduled mirror update failed. Run: $RUN_URL
+
+          This issue is reused for repeat failures; close it once fixed and a new failure will open a fresh one."
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi

@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 ORIGIN = "https://bbs.punipuni.eu/kakovaporeon"
-KEEP = 200
+KEEP = 100
 KEYWORD = "原神".encode("shift_jis")
 UA = "punipuni-kako-lite/1.0 (+https://github.com/yyrtjhgjj-byte/punipuni-kako-lite)"
 
@@ -60,7 +60,7 @@ def main():
     # SETTING.TXT: copy, only retitle (Shift_JIS bytes)
     try:
         setting = fetch(f"{ORIGIN}/SETTING.TXT")
-        title = "BBS_TITLE=ぷにぷに過去ログ軽量版（原神総合・最新200）".encode("shift_jis")
+        title = "BBS_TITLE=ぷにぷに過去ログ軽量版（原神総合・最新100）".encode("shift_jis")
         setting = re.sub(rb"^BBS_TITLE=.*$", title, setting, count=1, flags=re.M)
         with open(os.path.join(site, "SETTING.TXT"), "wb") as f:
             f.write(setting)
@@ -116,7 +116,7 @@ INDEX_HTML = """<!DOCTYPE html>
 <body>
 <h1>ぷにぷに過去ログ軽量版</h1>
 <p>公開過去ログ板 <a href="https://bbs.punipuni.eu/kakovaporeon/">bbs.punipuni.eu/kakovaporeon</a>
-の原神総合・最新200スレだけをミラーした軽量版です。5ch専用ブラウザ（twinkle等）に外部板として
+の原神総合・最新100スレだけをミラーした軽量版です。5ch専用ブラウザ（twinkle等）に外部板として
 このURLを登録して読むためのものです。5分ごとに自動更新されます。読み取り専用です。</p>
 <p><a href="subject.txt">subject.txt</a></p>
 </body></html>
