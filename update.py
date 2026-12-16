@@ -38,7 +38,7 @@ def fetch(url, retries=3):
 
 def derived_id(orig_id):
     """Map an original dat id to a distinct numeric id for the popular-only copy."""
-    return "9" + orig_id[1:]
+    return str(int(orig_id) - 500_000_000)
 
 
 def make_popular_dat(data, title_bytes):
