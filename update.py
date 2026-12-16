@@ -70,6 +70,12 @@ def make_popular_dat(data, title_bytes):
             if int(m.group(1)) in popular_set:
                 included.add(n)
                 break
+    # Also include what popular responses themselves anchor to (context).
+    for n in popular:
+        for m in re.finditer(r"(?:>>|&gt;&gt;)(\d+)", bodies[n - 1]):
+            t = int(m.group(1))
+            if 1 <= t <= len(lines):
+                included.add(t)
     ordered = sorted(included)
     new_num = {old: i + 1 for i, old in enumerate(ordered)}
     out = []
