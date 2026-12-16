@@ -8,6 +8,7 @@ that fell out of the trimmed list. All bytes are preserved as-is
 (Shift_JIS); nothing is transcoded.
 """
 import argparse
+import html
 import os
 import re
 import sys
@@ -115,7 +116,12 @@ def main():
     subject = fetch(f"{ORIGIN}/subject.txt")
     lines = [l for l in subject.split(b"\n") if l.strip()]
     total = len(lines)
-    kept = [l for l in lines if KEYWORD in l][: args.keep]
+    def is_genshin(line):
+        # Titles sometimes play with entities/variants (e.g. &#x539F;神),
+        # so decode entities and also match the Part number pattern.
+        title = html.unescape(line.decode("shift_jis", errors="replace"))
+        return "原神" in title or re.search(r"総合スレPart2\d{4}", title) is not None
+    kept = [l for l in lines if is_genshin(l)][: args.keep]
     ids = []
     for line in kept:
         m = re.match(rb"(\d+)\.dat<>", line)
