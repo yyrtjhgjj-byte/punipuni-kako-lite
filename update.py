@@ -13,6 +13,7 @@ import re
 import sys
 import time
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 ORIGIN = "https://bbs.punipuni.eu/kakovaporeon"
@@ -32,6 +33,53 @@ def fetch(url, retries=3):
                 raise
             print(f"retry {url}: {e}", file=sys.stderr)
             time.sleep(2 * (attempt + 1))
+
+
+
+def derived_id(orig_id):
+    """Map an original dat id to a distinct numeric id for the popular-only copy."""
+    return "9" + orig_id[1:]
+
+
+def make_popular_dat(data, title_bytes):
+    """Extract responses referenced by >=3 anchors (>>N) from a dat.
+
+    Returns (dat_bytes, popular_count). Original response numbers and
+    anchor counts are prefixed to each body; anchors to included
+    responses are renumbered, anchors to excluded ones are bracketed.
+    """
+    text = data.decode("shift_jis", errors="replace")
+    lines = text.splitlines()
+    counts = Counter()
+    bodies = []
+    for line in lines:
+        parts = line.split("<>")
+        body = parts[3] if len(parts) > 3 else ""
+        bodies.append(body)
+        for m in re.finditer(r"(?:>>|&gt;&gt;)(\d+)", body):
+            counts[int(m.group(1))] += 1
+    popular = [n for n in range(1, len(lines) + 1) if counts.get(n, 0) >= 3]
+    if not popular:
+        popular = [1]
+    new_num = {old: i + 1 for i, old in enumerate(popular)}
+    out = []
+    for i, n in enumerate(popular):
+        parts = lines[n - 1].split("<>")
+        while len(parts) < 4:
+            parts.append("")
+        body = bodies[n - 1]
+        def repl(m):
+            target = int(m.group(1))
+            if target in new_num:
+                return f">>{new_num[target]}"
+            return f"[>>{target}]"
+        body = re.sub(r"(?:>>|&gt;&gt;)(\d+)", repl, body)
+        parts[3] = f"【元{n}・安価{counts.get(n, 0)}】 " + body
+        parts = parts[:4]
+        if i == 0:
+            parts.append(title_bytes.decode("shift_jis", errors="replace") + "'")
+        out.append("<>".join(parts))
+    return ("\n".join(out) + "\n").encode("shift_jis", errors="replace"), len(popular)
 
 
 def main():
@@ -54,9 +102,6 @@ def main():
             ids.append(m.group(1).decode())
     print(f"origin threads: {total}, keeping: {len(kept)}")
 
-    with open(os.path.join(site, "subject.txt"), "wb") as f:
-        f.write(b"\n".join(kept) + b"\n")
-
     # SETTING.TXT: copy, only retitle (Shift_JIS bytes)
     try:
         setting = fetch(f"{ORIGIN}/SETTING.TXT")
@@ -67,9 +112,9 @@ def main():
     except Exception as e:
         print(f"SETTING.TXT skipped: {e}", file=sys.stderr)
 
-    want = {f"{i}.dat" for i in ids}
+    want = {f"{i}.dat" for i in ids} | {f"{derived_id(i)}.dat" for i in ids}
     have = set(os.listdir(dat_dir))
-    missing = sorted(want - have)
+    missing = sorted({f"{i}.dat" for i in ids} - have)
     stale = sorted(have - want)
     print(f"dat present: {len(have & want)}, missing: {len(missing)}, stale: {len(stale)}")
 
@@ -100,14 +145,30 @@ def main():
     with open(os.path.join(site, "index.html"), "w", encoding="utf-8") as f:
         f.write(INDEX_HTML)
 
-    print(f"done. failed downloads: {len(failed)}")
-    if failed:
-        # Drop failed threads from subject.txt so browsers don't hit 404s
-        ok_ids = {n[:-4] for n in os.listdir(dat_dir)}
-        kept = [l for l in kept if re.match(rb"(\d+)\.dat<>", l).group(1).decode() in ok_ids]
-        with open(os.path.join(site, "subject.txt"), "wb") as f:
-            f.write(b"\n".join(kept) + b"\n")
-        print(f"subject.txt trimmed to {len(kept)} available threads")
+    # Build popular-only copies and an interleaved subject.txt:
+    #   part N'  (responses with >=3 anchors)
+    #   part N   (original)
+    subject_lines = []
+    for line in kept:
+        m = re.match(rb"(\d+)\.dat<>(.*) \((\d+)\)$", line)
+        if not m:
+            continue
+        orig_id, title_b, _count = m.group(1).decode(), m.group(2), m.group(3)
+        orig_path = os.path.join(dat_dir, f"{orig_id}.dat")
+        if not os.path.exists(orig_path):
+            continue
+        with open(orig_path, "rb") as f:
+            data = f.read()
+        pop_data, pop_count = make_popular_dat(data, title_b)
+        with open(os.path.join(dat_dir, f"{derived_id(orig_id)}.dat"), "wb") as f:
+            f.write(pop_data)
+        subject_lines.append(
+            f"{derived_id(orig_id)}.dat<>".encode() + title_b + f"' ({pop_count})".encode()
+        )
+        subject_lines.append(line)
+    with open(os.path.join(site, "subject.txt"), "wb") as f:
+        f.write(b"\n".join(subject_lines) + b"\n")
+    print(f"done. failed downloads: {len(failed)}, subject lines: {len(subject_lines)}")
 
 
 INDEX_HTML = """<!DOCTYPE html>
