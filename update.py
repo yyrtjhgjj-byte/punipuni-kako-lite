@@ -162,8 +162,10 @@ def main():
         pop_data, pop_count = make_popular_dat(data, title_b)
         with open(os.path.join(dat_dir, f"{derived_id(orig_id)}.dat"), "wb") as f:
             f.write(pop_data)
+        # Report the original count so momentum-sorted browsers keep
+        # the popular-only copy next to its original thread.
         subject_lines.append(
-            f"{derived_id(orig_id)}.dat<>".encode() + title_b + f"' ({pop_count})".encode()
+            f"{derived_id(orig_id)}.dat<>".encode() + title_b + b"'" + b" (" + _count + b")"
         )
         subject_lines.append(line)
     with open(os.path.join(site, "subject.txt"), "wb") as f:
