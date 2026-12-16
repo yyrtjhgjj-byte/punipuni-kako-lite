@@ -84,10 +84,8 @@ def make_popular_dat(data, title_bytes):
                 return f">>{new_num[target]}"
             return f"[>>{target}]"
         body = re.sub(r"(?:>>|&gt;&gt;)(\d+)", repl, body)
-        if n in popular_set:
-            parts[3] = body + f" <br>【元{n}・安価{counts.get(n, 0)}】"
-        else:
-            parts[3] = body + f" <br>【元{n}】"
+        parts[0] = f"({n})" + parts[0]
+        parts[3] = body
         parts = parts[:4]
         if i == 0:
             parts.append(title_bytes.decode("shift_jis", errors="replace") + "'")
