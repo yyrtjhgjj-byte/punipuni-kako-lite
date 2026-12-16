@@ -70,12 +70,16 @@ def make_popular_dat(data, title_bytes):
             if int(m.group(1)) in popular_set:
                 included.add(n)
                 break
-    # Also include what popular responses themselves anchor to (context).
-    for n in popular:
+    # Follow anchor chains from included responses with no depth limit,
+    # so context is never cut off mid-chain.
+    frontier = list(included)
+    while frontier:
+        n = frontier.pop()
         for m in re.finditer(r"(?:>>|&gt;&gt;)(\d+)", bodies[n - 1]):
             t = int(m.group(1))
-            if 1 <= t <= len(lines):
+            if 1 <= t <= len(lines) and t not in included:
                 included.add(t)
+                frontier.append(t)
     ordered = sorted(included)
     new_num = {old: i + 1 for i, old in enumerate(ordered)}
     out = []
