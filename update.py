@@ -61,9 +61,19 @@ def make_popular_dat(data, title_bytes):
     popular = [n for n in range(1, len(lines) + 1) if counts.get(n, 0) >= 3]
     if not popular:
         popular = [1]
-    new_num = {old: i + 1 for i, old in enumerate(popular)}
+    popular_set = set(popular)
+    # Also include the anchor replies themselves (responses that >> a
+    # popular response), so the reason it is popular is visible.
+    included = set(popular)
+    for n, body in enumerate(bodies, start=1):
+        for m in re.finditer(r"(?:>>|&gt;&gt;)(\d+)", body):
+            if int(m.group(1)) in popular_set:
+                included.add(n)
+                break
+    ordered = sorted(included)
+    new_num = {old: i + 1 for i, old in enumerate(ordered)}
     out = []
-    for i, n in enumerate(popular):
+    for i, n in enumerate(ordered):
         parts = lines[n - 1].split("<>")
         while len(parts) < 4:
             parts.append("")
@@ -74,12 +84,15 @@ def make_popular_dat(data, title_bytes):
                 return f">>{new_num[target]}"
             return f"[>>{target}]"
         body = re.sub(r"(?:>>|&gt;&gt;)(\d+)", repl, body)
-        parts[3] = f"【元{n}・安価{counts.get(n, 0)}】 " + body
+        if n in popular_set:
+            parts[3] = f"【元{n}・安価{counts.get(n, 0)}】 " + body
+        else:
+            parts[3] = f"【元{n}】 " + body
         parts = parts[:4]
         if i == 0:
             parts.append(title_bytes.decode("shift_jis", errors="replace") + "'")
         out.append("<>".join(parts))
-    return ("\n".join(out) + "\n").encode("shift_jis", errors="replace"), len(popular)
+    return ("\n".join(out) + "\n").encode("shift_jis", errors="replace"), len(ordered)
 
 
 def main():
