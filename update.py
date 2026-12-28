@@ -18,6 +18,10 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 ORIGIN = "https://bbs.punipuni.eu/kakovaporeon"
+# The archive board stopped receiving new Genshin threads on 2026-12-23
+# (stuck at Part21951 while the live board reached Part22003), so merge
+# the live board's subject.txt in as well; it holds the newest threads.
+LIVE = "https://bbs.punipuni.eu/vaporeon"
 KEEP = 100
 KEYWORD = "原神".encode("shift_jis")
 UA = "punipuni-kako-lite/1.0 (+https://github.com/yyrtjhgjj-byte/punipuni-kako-lite)"
@@ -113,20 +117,38 @@ def main():
     dat_dir = os.path.join(site, "dat")
     os.makedirs(dat_dir, exist_ok=True)
 
-    subject = fetch(f"{ORIGIN}/subject.txt")
-    lines = [l for l in subject.split(b"\n") if l.strip()]
-    total = len(lines)
     def is_genshin(line):
         # Titles sometimes play with entities/variants (e.g. &#x539F;神),
         # so decode entities and also match the Part number pattern.
         title = html.unescape(line.decode("shift_jis", errors="replace"))
         return "原神" in title or re.search(r"総合スレPart2\d{4}", title) is not None
-    kept = [l for l in lines if is_genshin(l)][: args.keep]
-    ids = []
-    for line in kept:
-        m = re.match(rb"(\d+)\.dat<>", line)
-        if m:
-            ids.append(m.group(1).decode())
+
+    # Merge archive + live subjects, deduped by dat id. The live line
+    # wins (its response count is current); ids are creation epochs, so
+    # descending id order is newest-first.
+    by_id = {}
+    source = {}
+    total = 0
+    for base in (ORIGIN, LIVE):
+        try:
+            subject = fetch(f"{base}/subject.txt")
+        except Exception as e:
+            print(f"subject fetch failed for {base}: {e}", file=sys.stderr)
+            continue
+        lines = [l for l in subject.split(b"\n") if l.strip()]
+        total += len(lines)
+        for line in lines:
+            if not is_genshin(line):
+                continue
+            m = re.match(rb"(\d+)\.dat<>", line)
+            if not m:
+                continue
+            tid = m.group(1).decode()
+            by_id[tid] = line
+            source[tid] = base
+    kept_ids = sorted(by_id, key=int, reverse=True)[: args.keep]
+    kept = [by_id[i] for i in kept_ids]
+    ids = kept_ids
     print(f"origin threads: {total}, keeping: {len(kept)}")
 
     # SETTING.TXT: copy, only retitle (Shift_JIS bytes)
@@ -142,11 +164,38 @@ def main():
     want = {f"{i}.dat" for i in ids} | {f"{derived_id(i)}.dat" for i in ids}
     have = set(os.listdir(dat_dir))
     missing = sorted({f"{i}.dat" for i in ids} - have)
+    # Re-download threads whose response count moved since the local
+    # copy (the still-live current thread grows between runs).
+    counts = {}
+    for line in kept:
+        m = re.match(rb"(\d+)\.dat<>.* \((\d+)\)$", line)
+        if m:
+            counts[m.group(1).decode()] = int(m.group(2))
+    for tid, count in counts.items():
+        path = os.path.join(dat_dir, f"{tid}.dat")
+        if not os.path.exists(path):
+            continue
+        with open(path, "rb") as f:
+            local = sum(1 for _ in f)
+        if local != count:
+            missing.append(f"{tid}.dat")
+    missing = sorted(set(missing))
     stale = sorted(have - want)
     print(f"dat present: {len(have & want)}, missing: {len(missing)}, stale: {len(stale)}")
 
     def dl(name):
-        data = fetch(f"{ORIGIN}/dat/{name}")
+        tid = name[:-4]
+        bases = [source.get(tid, ORIGIN)]
+        bases += [b for b in (LIVE, ORIGIN) if b not in bases]
+        last = None
+        for base in bases:
+            try:
+                data = fetch(f"{base}/dat/{name}", retries=1)
+                break
+            except Exception as e:
+                last = e
+        else:
+            raise last
         tmp = os.path.join(dat_dir, name + ".tmp")
         with open(tmp, "wb") as f:
             f.write(data)
